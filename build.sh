@@ -10,6 +10,7 @@ sysroot=${ASTIA_SYSROOT:-/tmp/astia-zsh-build/sysroot}
 crt0=${ASTIA_CRT0:-$sysroot/lib/crt0.o}
 clang=${CLANG:-clang}
 arch=${ASTIA_ARCH:-x86_64}
+link_flags=
 
 case "$arch" in
     x86_64)
@@ -21,6 +22,12 @@ case "$arch" in
         target=${ASTIA_TARGET:-aarch64-unknown-elf}
         arch_flags="-mno-outline-atomics -mstrict-align"
         builtins_glob=libclang_rt.builtins-aarch64.a
+        ;;
+    mips64)
+        target=${ASTIA_TARGET:-mips64-linux-gnuabi64}
+        arch_flags="-mabi=64"
+        builtins_glob=libclang_rt.builtins-mips64.a
+        link_flags=-fuse-ld=lld
         ;;
     *)
         echo "sessiond: unknown ASTIA_ARCH '$arch'" >&2
@@ -45,6 +52,9 @@ fi
 
 resource_dir=$($clang --target="$target" -print-resource-dir)
 builtins=$(find "$resource_dir" -name "$builtins_glob" -print -quit 2>/dev/null || true)
+if [ -z "$builtins" ]; then
+    builtins=$(find "$sysroot/lib" -name "$builtins_glob" -print -quit 2>/dev/null || true)
+fi
 if [ -z "$builtins" ] && [ "$arch" = aarch64 ]; then
     builtins=$(aarch64-linux-gnu-gcc -print-libgcc-file-name)
 fi
@@ -71,7 +81,7 @@ for source in "$root"/src/*.c; do
 done
 
 # shellcheck disable=SC2086
-"$clang" --target="$target" -nostdlib -Wl,-Bdynamic -Wl,-pie -Wl,-e,_start \
+"$clang" --target="$target" -nostdlib $link_flags -Wl,-Bdynamic -Wl,-pie -Wl,-e,_start \
     -Wl,--dynamic-linker=/lib/ld.astia.so -Wl,-rpath-link,"$sysroot/lib" \
     -o "$out/bin/sessiond" "$crt0" $objects \
     "$sysroot/lib/libdbus-1.so.3" "$sysroot/lib/libc.so" "$builtins"
