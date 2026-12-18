@@ -22,6 +22,11 @@ case "$arch" in
         arch_flags="-mno-outline-atomics -mstrict-align"
         builtins_glob=libclang_rt.builtins-aarch64.a
         ;;
+    armv7)
+        target=${ASTIA_TARGET:-armv7-linux-gnueabihf}
+        arch_flags="-march=armv7-a -marm -mfloat-abi=soft"
+        builtins_glob=libgcc.a
+        ;;
     *)
         echo "sessiond: unknown ASTIA_ARCH '$arch'" >&2
         exit 1
@@ -48,6 +53,9 @@ builtins=$(find "$resource_dir" -name "$builtins_glob" -print -quit 2>/dev/null 
 if [ -z "$builtins" ] && [ "$arch" = aarch64 ]; then
     builtins=$(aarch64-linux-gnu-gcc -print-libgcc-file-name)
 fi
+if [ -z "$builtins" ] && [ "$arch" = armv7 ] && command -v arm-none-eabi-gcc >/dev/null 2>&1; then
+    builtins=$(arm-none-eabi-gcc -print-libgcc-file-name)
+fi
 if [ -z "$builtins" ]; then
     echo "sessiond: compiler builtins not found" >&2
     exit 1
@@ -71,7 +79,7 @@ for source in "$root"/src/*.c; do
 done
 
 # shellcheck disable=SC2086
-"$clang" --target="$target" -nostdlib -Wl,-Bdynamic -Wl,-pie -Wl,-e,_start \
+"$clang" --target="$target" $arch_flags -nostdlib -fuse-ld=lld -Wl,-Bdynamic -Wl,-pie -Wl,-e,_start \
     -Wl,--dynamic-linker=/lib/ld.astia.so -Wl,-rpath-link,"$sysroot/lib" \
     -o "$out/bin/sessiond" "$crt0" $objects \
     "$sysroot/lib/libdbus-1.so.3" "$sysroot/lib/libc.so" "$builtins"
